@@ -195,6 +195,20 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   </form>
 </dialog>
 
+<!-- 주식 평가금액 -->
+<dialog id="valDlg">
+  <form class="sheet" id="valForm" method="dialog">
+    <h3 id="valTitle">주식 평가금액</h3>
+    <p class="help">증권 앱에 나오는 지금 내 주식의 평가금액(총 금액)을 넣어 주세요. 한 달에 한 번, 같은 날쯤 넣으면 비교하기 좋아요.</p>
+    <input class="amount money" id="vAmount" inputmode="numeric" placeholder="0원" autocomplete="off">
+    <div class="btns">
+      <button type="button" class="del hide" id="vDel">지우기</button>
+      <button type="button" id="vCancel">취소</button>
+      <button type="submit" class="save">저장</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- 시작 금액 설정 -->
 <dialog id="setDlg">
   <form class="sheet" id="setForm" method="dialog">
@@ -221,7 +235,7 @@ const CATS = {
 };
 const TYPE_NAME = {out:"지출", in:"수입", save:"저축·상환"};
 const COLORS = ["#2f5bea","#d0453a","#e8a33d","#1f8a5b","#8b5cf6","#0ea5b7","#e1608f","#7c8796","#a3772c","#4d7c0f","#c2410c","#64748b","#9333ea"];
-const KEY = "gagyebu.v1", SKEY = "gagyebu.settings.v1", PKEY = "gagyebu.lastPay";
+const KEY = "gagyebu.v1", SKEY = "gagyebu.settings.v1", PKEY = "gagyebu.lastPay", VKEY = "gagyebu.stockValue.v1";
 
 const $ = s => document.querySelector(s);
 const won = n => n.toLocaleString("ko-KR") + "원";
@@ -237,6 +251,7 @@ function put(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){ a
 
 let items = get(KEY, []);
 let settings = get(SKEY, {limit:0, debt:0, stock:0, deposit:0, date:""});
+let vals = get(VKEY, {});   // { "2026-11": 평가금액 }
 let cur = ymOf(today());
 let catView = "out";
 let editing = null, fType = "out", fCat = null, fPay = get(PKEY, "card");
@@ -258,6 +273,36 @@ function balances(ym){
   const deposit = settings.deposit + sumCat("save","예금·적금",inRange);
   const debt = settings.debt + sumCat("in","마통 인출",inRange) - sumCat("save","마통 상환",inRange);
   return {stock, deposit, debt};
+}
+
+// 그 달 또는 그 이전 가장 최근의 평가금액
+function valueAt(ym){
+  const k = Object.keys(vals).filter(k=>k<=ym).sort().pop();
+  return k ? {ym:k, value:vals[k]} : null;
+}
+const signed = n => (n>0?"+":n<0?"-":"")+won(Math.abs(n));
+const pl = n => n>0?"down":n<0?"up":"";   // 이익 초록, 손실 빨강
+
+function stockBlock(bal, stockM){
+  const v = valueAt(cur);
+  const btn = `<button class="link" id="valBtn" style="margin-top:8px">${vals[cur]!=null?"평가금액 고치기":"이번 달 평가금액 입력"}</button>`;
+  if(!v) return `<small>이번 달 적립 · 넣은 돈 누적 <b>${won(bal.stock)}</b></small>
+    <small>증권 앱의 평가금액을 넣으면 수익·손실을 계산해 드려요</small>${btn}`;
+  const principal = balances(v.ym).stock;          // 평가한 달 기준 넣은 돈
+  const gain = v.value - principal;
+  const rate = principal ? gain/principal*100 : 0;
+  const old = v.ym!==cur ? ` <span style="color:var(--sub)">(${Number(v.ym.slice(5))}월 기준)</span>` : "";
+  let monthly = "";
+  if(v.ym===cur){
+    const pv = valueAt(shiftMonth(cur,-1));
+    if(pv && pv.ym===shiftMonth(cur,-1)){
+      const move = v.value - pv.value - stockM;      // 새로 넣은 돈을 빼고 시세로만 변한 금액
+      monthly = `<small>지난달보다 시세로 <span class="${pl(move)}">${signed(move)}</span> (새로 넣은 ${won(stockM)} 제외)</small>`;
+    }
+  }
+  return `<small>이번 달 적립 · 넣은 돈 누적 <b>${won(principal)}</b>${old}</small>
+    <small>평가금액 <b>${won(v.value)}</b> · <span class="${pl(gain)}"><b>${signed(gain)} (${rate>=0?"+":""}${rate.toFixed(1)}%)</b></span>${old}</small>
+    ${monthly}${btn}`;
 }
 
 function diffText(now, prev){
@@ -287,7 +332,8 @@ function render(){
       <small>이번 달 지출 중 신용카드로 쓴 돈${diffText(t.card,p.card)}</small></div></div>
     <div class="w"><div class="dot">📈</div><div>
       <div class="top"><b>주식 적립</b><strong class="sav">${won(stockM)}</strong></div>
-      <small>이번 달 적립 · 누적 <b>${won(bal.stock)}</b>${sumCat("save","주식 적립",inP)&&!stockM?' · <span class="up">이번 달 아직 안 넣었어요</span>':""}</small></div></div>
+      ${sumCat("save","주식 적립",inP)&&!stockM?'<small><span class="up">이번 달 적립을 아직 안 했어요</span></small>':""}
+      ${stockBlock(bal, stockM)}</div></div>
     ${(depM || bal.deposit) ? `<div class="w"><div class="dot">🐷</div><div>
       <div class="top"><b>예금·적금</b><strong class="sav">${won(depM)}</strong></div>
       <small>이번 달 저축 · 누적 <b>${won(bal.deposit)}</b></small></div></div>` : ""}
@@ -383,6 +429,23 @@ $("#form").addEventListener("submit",e=>{
   save(); $("#dlg").close(); cur = ymOf(date); render();
 });
 
+// 주식 평가금액
+$("#watch").addEventListener("click",e=>{
+  if(!e.target.closest("#valBtn")) return;
+  const [y,m] = cur.split("-");
+  $("#valTitle").textContent = `${y}년 ${Number(m)}월 주식 평가금액`;
+  $("#vAmount").value = vals[cur]!=null ? vals[cur].toLocaleString("ko-KR") : "";
+  $("#vDel").classList.toggle("hide", vals[cur]==null);
+  $("#valDlg").showModal(); setTimeout(()=>$("#vAmount").focus(),50);
+});
+$("#vCancel").onclick = ()=>$("#valDlg").close();
+$("#vDel").onclick = ()=>{ delete vals[cur]; put(VKEY, vals); $("#valDlg").close(); render(); };
+$("#valForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const v = num($("#vAmount").value); if(!v){ $("#vAmount").focus(); return; }
+  vals[cur] = v; put(VKEY, vals); $("#valDlg").close(); render();
+});
+
 // 시작 금액 설정
 $("#setBtn").onclick = ()=>{
   const f = (id,v)=>{ $(id).value = v ? v.toLocaleString("ko-KR") : ""; };
@@ -413,7 +476,7 @@ function download(name, text, type){
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
-$("#exportBtn").onclick = ()=>download(`가계부-백업-${today()}.json`, JSON.stringify({version:2,settings,items},null,1), "application/json");
+$("#exportBtn").onclick = ()=>download(`가계부-백업-${today()}.json`, JSON.stringify({version:3,settings,stockValues:vals,items},null,1), "application/json");
 $("#csvBtn").onclick = ()=>{
   const rows = [["날짜","구분","분류","금액","결제","메모"], ...[...items].sort((a,b)=>a.date.localeCompare(b.date))
     .map(x=>[x.date, TYPE_NAME[x.type], x.cat, x.amount, x.type==="out"?(x.pay==="card"?"신용카드":"현금·체크"):"", x.memo||""])];
@@ -430,6 +493,7 @@ $("#importFile").onchange = async e=>{
     const add = incoming.filter(x=>!have.has(x.id));
     if(!confirm(`백업에서 새 기록 ${add.length}건을 더할까요? (이미 있는 기록은 그대로 둡니다)`)) return;
     items.push(...add); save();
+    if(data.stockValues){ for(const k in data.stockValues) if(vals[k]==null) vals[k]=data.stockValues[k]; put(VKEY, vals); }
     if(data.settings && confirm("백업에 있는 시작 금액 설정으로 바꿀까요?")){ settings = data.settings; put(SKEY, settings); }
     render();
   }catch(err){ alert("백업 파일을 읽지 못했어요."); }
