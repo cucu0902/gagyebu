@@ -196,6 +196,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
         <button type="button" data-p="cash">💵 현금·체크·이체</button>
       </div>
     </div>
+    <label class="field hide" id="mtRow" style="gap:10px;font-size:14px;cursor:pointer"><input type="checkbox" id="fMt" style="flex:none;width:20px;height:20px;margin:0">
+      <span>마이너스통장에서 나간 돈<br><small style="color:var(--sub)">다른 통장에서 나갔으면 체크를 빼 주세요 (분류마다 기억해요)</small></span></label>
     <div class="field"><input type="date" id="fDate" required></div>
     <div class="field"><input id="fMemo" placeholder="메모 (예: 점심, 택시비)" maxlength="60" autocomplete="off"></div>
     <div class="btns">
@@ -303,6 +305,11 @@ function shiftMonth(ym, k){ let [y,m]=ym.split("-").map(Number); m+=k; while(m<1
 // 출금 통장이 마이너스통장이면(settings.unified): 지출·저축은 모두 마통에서 나가고,
 // '마통 상환'은 입금 통장 → 마통으로 옮긴 돈(내 통장끼리 이체)이라 저축·상환 합계와 남은 돈에서 뺀다
 const unified = () => !!settings.unified;
+// 기록마다 '마통에서 나갔는지'(fromMt). 값이 없는 기록은 분류별 기본값을 쓴다
+const MKEY = "gagyebu.fromMt.v1";
+const NOT_MT = ["주담대 원금","주담대 이자","IRP","생활비 송금"];   // 주담대·IRP·생활비는 마통이 아닌 곳에서 나감
+const catDefaultMt = c => !NOT_MT.includes(c);
+const isFromMt = x => x.fromMt ?? catDefaultMt(x.cat);
 const isMove = x => unified() && x.type==="save" && x.cat==="마통 상환";
 function totals(ym){
   const t={in:0,out:0,save:0,card:0,move:0};
@@ -325,7 +332,7 @@ function balances(ym){
   if(unified()){
     // 마통에서 나간 돈(모든 지출 + 마통 상환을 뺀 저축·상환) − 입금 통장에서 마통으로 옮긴 돈
     let outFlow = 0;
-    for(const x of items) if(inRange(x) && (x.type==="out" || (x.type==="save" && x.cat!=="마통 상환"))) outFlow += x.amount;
+    for(const x of items) if(inRange(x) && (x.type==="out" || (x.type==="save" && x.cat!=="마통 상환")) && isFromMt(x)) outFlow += x.amount;
     debt = settings.debt + outFlow - sumCat("save","마통 상환",inRange);
   } else {
     debt = settings.debt + sumCat("in","마통 인출",inRange) + sumCat("out","마통 이자",inRange) - sumCat("save","마통 상환",inRange);
@@ -453,7 +460,8 @@ function render(){
     return `<div class="day"><span>${dt.getMonth()+1}월 ${dt.getDate()}일 (${wd[dt.getDay()]})</span></div>` +
       arr.map(x=>{
         const cls = x.type==="in"?"inc":x.type==="save"?"sav":"exp";
-        const sub = x.type==="out" ? `${x.cat} · ${x.pay==="card"?"신용카드":"현금·체크·이체"}` : x.type==="save" ? `저축·상환 · ${x.cat}` : x.cat;
+        let sub = x.type==="out" ? `${x.cat} · ${x.pay==="card"?"신용카드":"현금·체크·이체"}` : x.type==="save" ? `저축·상환 · ${x.cat}` : x.cat;
+        if(unified() && x.type!=="in" && x.cat!=="마통 상환" && !isFromMt(x)) sub += " · 마통 밖";
         return `<div class="item" data-id="${x.id}">
         <div class="dot">${icon(x.type,x.cat)}</div>
         <div class="mid"><b>${esc(x.memo||x.cat)}</b><small>${sub}</small></div>
@@ -469,6 +477,10 @@ function setType(t){
   document.querySelectorAll("#typeTabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
   $("#fCats").innerHTML = CATS[t].map(([c,e])=>`<button type="button" data-c="${c}" class="${c===fCat?"on":""}"><span>${e}</span>${c}</button>`).join("");
   $("#payRow").classList.toggle("hide", t!=="out");
+  const showMt = unified() && t!=="in" && fCat!=="마통 상환";
+  $("#mtRow").classList.toggle("hide", !showMt);
+  if(editing && editing.type===t && editing.cat===fCat) $("#fMt").checked = isFromMt(editing);
+  else { const m = get(MKEY,{}); $("#fMt").checked = m[fCat] ?? catDefaultMt(fCat); }
 }
 function setPay(p){ fPay=p; document.querySelectorAll("#payTabs button").forEach(b=>b.classList.toggle("on",b.dataset.p===p)); }
 function openForm(x){
@@ -502,6 +514,7 @@ $("#form").addEventListener("submit",e=>{
   const date = $("#fDate").value; if(!date) return;
   const rec = { type:fType, cat:fCat, amount, date, memo:$("#fMemo").value.trim(), u:Date.now() };
   if(fType==="out"){ rec.pay = fPay; put(PKEY, fPay); }
+  if(!$("#mtRow").classList.contains("hide")){ rec.fromMt = $("#fMt").checked; const m = get(MKEY,{}); m[fCat] = rec.fromMt; put(MKEY, m); }
   if(editing){ const it = store.find(x=>x.id===editing.id); delete it.pay; Object.assign(it, rec); }
   else store.push({ id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), created:Date.now(), ...rec });
   save(); $("#dlg").close(); cur = ymOf(date); render();
