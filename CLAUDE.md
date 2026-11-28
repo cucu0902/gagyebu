@@ -21,6 +21,14 @@
 - 데이터는 브라우저 localStorage에 저장 (`gagyebu.v1`, `gagyebu.settings.v1`)
   - 기기마다 따로 저장되므로 기기 사이 옮길 때는 백업 파일을 쓴다
 
+## 맥·아이폰 연동
+- 기록은 비공개 저장소 `cucu0902/gagyebu-data`의 `data.json`에 저장 (GitHub contents API)
+- 기기마다 '연동 설정'에 GitHub 열쇠(fine-grained token, gagyebu-data 저장소만, Contents 읽기·쓰기)를 한 번 넣음. 열쇠는 그 기기의 localStorage(`gagyebu.sync.v1`)에만 있음
+- 합치는 방법: 기록 id별로 바뀐 시각 `u`가 더 최근인 것을 고름. 지운 기록은 `deleted:true`로 남겨 다른 기기에도 지운 사실이 전해짐. 설정·평가금액도 `u`로 비교
+- 연동 시점: 앱을 열 때, 기록을 바꾼 뒤 0.8초, 앱으로 돌아올 때, 인터넷이 다시 연결될 때
+- 저장할 때 다른 기기가 먼저 저장했으면(409/422) 다시 받아 합친 뒤 저장 (최대 3번)
+- 시험: 가짜 GitHub 서버(contents API 흉내)를 띄우고 `sync.api`를 그 주소로 바꿔 두 주소(127.0.0.1 / localhost)를 두 기기처럼 써서 확인
+
 ## 실행 방법
 - 맥: `index.html`을 브라우저로 연다
 - 테스트용 서버: `python3 -m http.server 8765` 후 http://127.0.0.1:8765

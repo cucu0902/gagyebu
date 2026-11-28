@@ -154,6 +154,17 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   </section>
 
   <section class="card">
+    <h2>맥·아이폰 연동 <small id="syncText">연동 안 함</small></h2>
+    <div class="tools">
+      <button id="syncNow" class="hide">지금 연동</button>
+      <button id="syncSet">연동 설정</button>
+    </div>
+    <p style="color:var(--sub);font-size:12px;margin:10px 0 0;line-height:1.6" id="syncHelp">
+      연동을 켜면 기록이 GitHub 비공개 저장소에 저장되어 맥과 아이폰에서 같은 기록을 볼 수 있어요.
+    </p>
+  </section>
+
+  <section class="card">
     <h2>백업</h2>
     <div class="tools">
       <button id="exportBtn">백업 파일 저장</button>
@@ -162,7 +173,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       <input type="file" id="importFile" accept=".json,application/json" class="hide">
     </div>
     <p style="color:var(--sub);font-size:12px;margin:10px 0 0;line-height:1.6">
-      기록은 이 기기의 브라우저 안에만 저장됩니다. 가끔 백업 파일을 저장해 두세요.
+      한 달에 한 번쯤 백업 파일도 저장해 두세요.
     </p>
   </section>
 </div>
@@ -209,6 +220,21 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   </form>
 </dialog>
 
+<!-- 연동 설정 -->
+<dialog id="syncDlg">
+  <form class="sheet" id="syncForm" method="dialog">
+    <h3>맥·아이폰 연동 설정</h3>
+    <p class="help">GitHub에서 만든 열쇠(토큰)를 붙여 넣어 주세요. 열쇠는 이 기기에만 저장되고, 기기마다 한 번씩 넣으면 돼요.</p>
+    <div class="field"><label>기록 저장소</label><input id="syRepo" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label>열쇠(토큰)</label><input id="syToken" type="password" placeholder="github_pat_로 시작" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="btns">
+      <button type="button" class="del hide" id="syOff">연동 끄기</button>
+      <button type="button" id="syCancel">취소</button>
+      <button type="submit" class="save">저장하고 연동</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- 시작 금액 설정 -->
 <dialog id="setDlg">
   <form class="sheet" id="setForm" method="dialog">
@@ -249,14 +275,25 @@ const fmtInput = el => { const n=String(el.value).replace(/[^\d]/g,"").slice(0,1
 function get(k,def){ try{ return JSON.parse(localStorage.getItem(k)) ?? def; }catch(e){ return def; } }
 function put(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){ alert("저장하지 못했어요. 백업 파일을 저장해 두세요."); } }
 
-let items = get(KEY, []);
-let settings = get(SKEY, {limit:0, debt:0, stock:0, deposit:0, date:""});
-let vals = get(VKEY, {});   // { "2026-11": 평가금액 }
+// store: 지운 기록(deleted)까지 담은 전체 목록 — 기기끼리 합칠 때 '지웠다'는 사실도 전해야 해서
+// 각 기록·설정·평가금액에는 마지막으로 바뀐 시각 u 가 있어서, 합칠 때 더 최근 것을 고른다
+let store = get(KEY, []);
+let items = [];
+// 아직 한 번도 설정하지 않은 기기는 u:-1 → 연동할 때 다른 기기의 설정이 항상 이김
+let settings = get(SKEY, {limit:0, debt:0, stock:0, deposit:0, date:"", u:-1});
+let valStore = get(VKEY, {});   // { "2026-11": {v:평가금액|null, u} }
+for(const k in valStore) if(typeof valStore[k]==="number") valStore[k] = {v:valStore[k], u:0};
+let vals = {};
 let cur = ymOf(today());
 let catView = "out";
 let editing = null, fType = "out", fCat = null, fPay = get(PKEY, "card");
 
-function save(){ put(KEY, items); }
+function derive(){
+  items = store.filter(x=>!x.deleted);
+  vals = {}; for(const k in valStore) if(valStore[k].v!=null) vals[k] = valStore[k].v;
+}
+function save(){ put(KEY, store); put(SKEY, settings); put(VKEY, valStore); derive(); scheduleSync(); }
+derive();
 function shiftMonth(ym, k){ let [y,m]=ym.split("-").map(Number); m+=k; while(m<1){m+=12;y--} while(m>12){m-=12;y++} return `${y}-${pad(m)}`; }
 function totals(ym){
   const t={in:0,out:0,save:0,card:0};
@@ -415,17 +452,19 @@ $("#fCats").addEventListener("click",e=>{ const b=e.target.closest("button"); if
 $("#fCancel").onclick = ()=>$("#dlg").close();
 $("#fDel").onclick = ()=>{
   if(!editing || !confirm("이 기록을 지울까요?")) return;
-  items = items.filter(x=>x.id!==editing.id); save(); $("#dlg").close(); render();
+  const it = store.find(x=>x.id===editing.id);
+  if(it) Object.assign(it, {deleted:true, u:Date.now()});
+  save(); $("#dlg").close(); render();
 };
 $("#form").addEventListener("submit",e=>{
   e.preventDefault();
   const amount = num($("#fAmount").value);
   if(!amount){ $("#fAmount").focus(); return; }
   const date = $("#fDate").value; if(!date) return;
-  const rec = { type:fType, cat:fCat, amount, date, memo:$("#fMemo").value.trim() };
+  const rec = { type:fType, cat:fCat, amount, date, memo:$("#fMemo").value.trim(), u:Date.now() };
   if(fType==="out"){ rec.pay = fPay; put(PKEY, fPay); }
-  if(editing){ const it = items.find(x=>x.id===editing.id); delete it.pay; Object.assign(it, rec); }
-  else items.push({ id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), created:Date.now(), ...rec });
+  if(editing){ const it = store.find(x=>x.id===editing.id); delete it.pay; Object.assign(it, rec); }
+  else store.push({ id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), created:Date.now(), ...rec });
   save(); $("#dlg").close(); cur = ymOf(date); render();
 });
 
@@ -439,11 +478,11 @@ $("#watch").addEventListener("click",e=>{
   $("#valDlg").showModal(); setTimeout(()=>$("#vAmount").focus(),50);
 });
 $("#vCancel").onclick = ()=>$("#valDlg").close();
-$("#vDel").onclick = ()=>{ delete vals[cur]; put(VKEY, vals); $("#valDlg").close(); render(); };
+$("#vDel").onclick = ()=>{ valStore[cur] = {v:null, u:Date.now()}; save(); $("#valDlg").close(); render(); };
 $("#valForm").addEventListener("submit",e=>{
   e.preventDefault();
   const v = num($("#vAmount").value); if(!v){ $("#vAmount").focus(); return; }
-  vals[cur] = v; put(VKEY, vals); $("#valDlg").close(); render();
+  valStore[cur] = {v, u:Date.now()}; save(); $("#valDlg").close(); render();
 });
 
 // 시작 금액 설정
@@ -457,8 +496,8 @@ $("#sCancel").onclick = ()=>$("#setDlg").close();
 $("#setForm").addEventListener("submit",e=>{
   e.preventDefault();
   settings = { limit:num($("#sLimit").value), debt:num($("#sDebt").value), stock:num($("#sStock").value),
-               deposit:num($("#sDeposit").value), date:$("#sDate").value || today() };
-  put(SKEY, settings); $("#setDlg").close(); render();
+               deposit:num($("#sDeposit").value), date:$("#sDate").value || today(), u:Date.now() };
+  save(); $("#setDlg").close(); render();
 });
 document.querySelectorAll("dialog").forEach(d=>d.addEventListener("click",e=>{ if(e.target===d) d.close(); }));
 
@@ -476,7 +515,7 @@ function download(name, text, type){
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
-$("#exportBtn").onclick = ()=>download(`가계부-백업-${today()}.json`, JSON.stringify({version:3,settings,stockValues:vals,items},null,1), "application/json");
+$("#exportBtn").onclick = ()=>download(`가계부-백업-${today()}.json`, JSON.stringify({version:4,settings,stockValues:valStore,items:store},null,1), "application/json");
 $("#csvBtn").onclick = ()=>{
   const rows = [["날짜","구분","분류","금액","결제","메모"], ...[...items].sort((a,b)=>a.date.localeCompare(b.date))
     .map(x=>[x.date, TYPE_NAME[x.type], x.cat, x.amount, x.type==="out"?(x.pay==="card"?"신용카드":"현금·체크·이체"):"", x.memo||""])];
@@ -489,18 +528,117 @@ $("#importFile").onchange = async e=>{
   try{
     const data = JSON.parse(await f.text());
     const incoming = (data.items||data).filter(x=>x && x.id && x.date && x.amount && CATS[x.type]);
-    const have = new Set(items.map(x=>x.id));
-    const add = incoming.filter(x=>!have.has(x.id));
+    const have = new Set(store.map(x=>x.id));
+    const add = incoming.filter(x=>!x.deleted && !have.has(x.id)).map(x=>({...x, u:Date.now()}));
     if(!confirm(`백업에서 새 기록 ${add.length}건을 더할까요? (이미 있는 기록은 그대로 둡니다)`)) return;
-    items.push(...add); save();
-    if(data.stockValues){ for(const k in data.stockValues) if(vals[k]==null) vals[k]=data.stockValues[k]; put(VKEY, vals); }
-    if(data.settings && confirm("백업에 있는 시작 금액 설정으로 바꿀까요?")){ settings = data.settings; put(SKEY, settings); }
-    render();
+    store.push(...add);
+    if(data.stockValues) for(const k in data.stockValues){
+      const v = data.stockValues[k], n = typeof v==="number" ? v : v && v.v;
+      if(n!=null && vals[k]==null) valStore[k] = {v:n, u:Date.now()};
+    }
+    if(data.settings && confirm("백업에 있는 시작 금액 설정으로 바꿀까요?")) settings = {...data.settings, u:Date.now()};
+    save(); render();
   }catch(err){ alert("백업 파일을 읽지 못했어요."); }
   e.target.value="";
 };
 
+// ───── 맥·아이폰 연동 (GitHub 비공개 저장소의 data.json) ─────
+const SYNC_KEY = "gagyebu.sync.v1";
+let sync = get(SYNC_KEY, {repo:"cucu0902/gagyebu-data", token:"", last:0});
+let syncing = false, again = false, timer = null;
+
+function setStatus(text, err){
+  $("#syncText").textContent = text;
+  $("#syncText").style.color = err ? "var(--expense)" : "";
+}
+function showSyncUI(){
+  const on = !!sync.token;
+  $("#syncNow").classList.toggle("hide", !on);
+  if(!on) setStatus("연동 안 함");
+  else if(sync.last) setStatus("마지막 연동 " + new Date(sync.last).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}));
+}
+const b64enc = s => { const b = new TextEncoder().encode(s); let r=""; for(let i=0;i<b.length;i+=0x8000) r+=String.fromCharCode(...b.subarray(i,i+0x8000)); return btoa(r); };
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,"")), c=>c.charCodeAt(0)));
+
+async function api(method, body, accept){
+  const r = await fetch(`${sync.api || "https://api.github.com"}/repos/${sync.repo}/contents/data.json`, {
+    method, cache:"no-store",
+    headers:{ Authorization:`Bearer ${sync.token}`, Accept: accept || "application/vnd.github+json" },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  return r;
+}
+function snapshot(){ return {version:4, settings, stockValues:valStore, items:store}; }
+const newer = (a,b) => (a && a.u || 0) >= (b && b.u || 0) ? a : b;
+
+function merge(remote){
+  const map = new Map(store.map(x=>[x.id,x]));
+  for(const x of (remote.items||[])) if(x && x.id) map.set(x.id, map.has(x.id) ? newer(map.get(x.id), x) : x);
+  store = [...map.values()];
+  const rv = remote.stockValues || {};
+  for(const k in rv){ const v = typeof rv[k]==="number" ? {v:rv[k],u:0} : rv[k]; valStore[k] = valStore[k] ? newer(valStore[k], v) : v; }
+  if(remote.settings) settings = newer(settings, remote.settings);
+  put(KEY, store); put(SKEY, settings); put(VKEY, valStore); derive();
+}
+
+async function doSync(){
+  if(!sync.token) return;
+  if(syncing){ again = true; return; }
+  syncing = true; setStatus("연동 중…");
+  try{
+    for(let tryNo=0; tryNo<3; tryNo++){
+      let r = await api("GET"), sha, remoteText = "";
+      if(r.status===401 || r.status===403) throw new Error("열쇠가 맞지 않거나 권한이 없어요");
+      if(r.status===404){ sha = undefined; }
+      else if(!r.ok) throw new Error("GitHub 응답 오류 " + r.status);
+      else{
+        const j = await r.json(); sha = j.sha;
+        if(j.content) remoteText = b64dec(j.content);
+        else if(j.size){ const raw = await api("GET", null, "application/vnd.github.raw+json"); remoteText = await raw.text(); }
+        if(remoteText) merge(JSON.parse(remoteText));
+      }
+      render();
+      const mine = JSON.stringify(snapshot());
+      if(remoteText && mine === JSON.stringify(JSON.parse(remoteText))) break;   // 이미 같음
+      const w = await api("PUT", {message:`기록 저장 ${new Date().toISOString()}`, content:b64enc(mine), ...(sha?{sha}:{})});
+      if(w.ok) break;
+      if(w.status===409 || w.status===422) continue;   // 다른 기기가 먼저 저장함 → 다시 받아서 합치기
+      if(w.status===401 || w.status===403) throw new Error("열쇠에 쓰기 권한이 없어요");
+      throw new Error("저장 오류 " + w.status);
+    }
+    sync.last = Date.now(); put(SYNC_KEY, sync); showSyncUI();
+  }catch(e){
+    setStatus(navigator.onLine===false ? "인터넷 연결 없음 (나중에 자동 연동)" : "연동 실패: " + e.message, true);
+  }finally{
+    syncing = false;
+    if(again){ again = false; doSync(); }
+  }
+}
+function scheduleSync(){ if(!sync.token) return; clearTimeout(timer); timer = setTimeout(doSync, 800); }
+
+$("#syncNow").onclick = ()=>doSync();
+$("#syncSet").onclick = ()=>{
+  $("#syRepo").value = sync.repo; $("#syToken").value = sync.token;
+  $("#syOff").classList.toggle("hide", !sync.token);
+  $("#syncDlg").showModal();
+};
+$("#syCancel").onclick = ()=>$("#syncDlg").close();
+$("#syOff").onclick = ()=>{
+  if(!confirm("이 기기에서 연동을 끌까요? 이 기기의 기록은 그대로 남아요.")) return;
+  sync.token = ""; sync.last = 0; put(SYNC_KEY, sync); $("#syncDlg").close(); showSyncUI();
+};
+$("#syncForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const token = $("#syToken").value.trim(), repo = $("#syRepo").value.trim();
+  if(!token || !/^[\w.-]+\/[\w.-]+$/.test(repo)){ $("#syToken").focus(); return; }
+  sync = {repo, token, last:0}; put(SYNC_KEY, sync); $("#syncDlg").close(); showSyncUI(); doSync();
+});
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") doSync(); });
+window.addEventListener("online", ()=>doSync());
+
+showSyncUI();
 render();
+doSync();
 </script>
 </body>
 </html>
