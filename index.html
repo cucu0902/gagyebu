@@ -315,7 +315,7 @@ const unified = () => !!settings.unified;
 // 기록마다 돈이 나가거나 들어온 통장(acct): mt 마이너스통장 / pay 카카오페이증권 / other 다른 통장
 // 값이 없는 기록은 분류별 기본값(예전 fromMt 값이 있으면 그것)을 쓴다
 const AKEY = "gagyebu.acct.v1";
-const ACCT_DEFAULT = {"주담대 원금":"other","주담대 이자":"other","생활비 송금":"other","IRP":"pay","가족 지원":"pay"};
+const ACCT_DEFAULT = {"주담대 원금":"other","주담대 이자":"other","생활비 송금":"other","IRP":"other","가족 지원":"pay"};
 const catDefaultAcct = (type, c) => ACCT_DEFAULT[c] || (type==="in" ? "other" : "mt");
 const acctOf = x => {
   if(x.acct) return x.acct;
@@ -442,7 +442,8 @@ function render(){
       <small>IRP: 이번 달 ${won(irpM)} · 누적 <b>${won(bal.irp)}</b></small></div></div>` : ""}
     ${showPay ? `<div class="w"><div class="dot">📱</div><div>
       <div class="top"><b>카카오페이증권 페이머니</b><strong>${payBal<0?"-":""}${won(Math.abs(payBal))}</strong></div>
-      <small>이번 달 들어온 돈 ${won(payIn)} · 나간 돈 ${won(payOut)}</small></div></div>` : ""}
+      <small>이번 달 들어온 돈 ${won(payIn)} · 나간 돈 ${won(payOut)}</small>
+      <button class="link" id="payFixBtn" style="margin-top:8px">지금 잔액 맞추기</button></div></div>` : ""}
     <div class="w"><div class="dot">🏦</div><div>
       <div class="top"><b>마이너스통장 남은 금액</b><strong class="${bal.debt>0?"exp":"inc"}">${bal.debt>0?"-":""}${won(Math.max(0,bal.debt))}</strong></div>
       <small>${unified()?`이번 달 마통에 넣은 돈 ${won(repayM)} · 마통에서 나간 돈 ${won(t.out+t.save)}`:`이번 달 상환 ${won(repayM)}`}${intM?` · 이자 <span class="up">${won(intM)}</span>`:""}${drawM&&!unified()?` · 인출 <span class="up">${won(drawM)}</span>`:""}${settings.limit?` · 한도 ${won(settings.limit)} 중 ${Math.round(debtPct)}% 사용`:""}
@@ -575,6 +576,19 @@ $("#valForm").addEventListener("submit",e=>{
   valStore[cur] = {v, u:Date.now()}; save(); $("#valDlg").close(); render();
 });
 
+// 페이머니 잔액 맞추기: 실제 잔액을 넣으면 시작 잔액을 바꿔서 오늘 잔액이 실제와 같게 한다
+// (이자·작은 결제를 하나하나 기록하지 않아도 되게)
+$("#watch").addEventListener("click",e=>{
+  if(!e.target.closest("#payFixBtn")) return;
+  const t = today(), start = settings.date || "0000-00-00";
+  const nowBal = payBalance(x => x.date >= start && x.date <= t);
+  const input = prompt(`카카오페이 앱에 보이는 지금 페이머니 잔액을 넣어 주세요.\n(가계부 계산: ${won(nowBal)})`, "");
+  if(input==null) return;
+  const real = num(input); if(!input.trim()) return;
+  settings = {...settings, pay:(settings.pay||0) + (real - nowBal), u:Date.now()};
+  save(); render();
+});
+
 // 시작 금액 설정
 $("#setBtn").onclick = ()=>{
   const f = (id,v)=>{ $(id).value = v ? v.toLocaleString("ko-KR") : ""; };
@@ -587,7 +601,7 @@ $("#sCancel").onclick = ()=>$("#setDlg").close();
 $("#setForm").addEventListener("submit",e=>{
   e.preventDefault();
   settings = { limit:num($("#sLimit").value), debt:num($("#sDebt").value), stock:num($("#sStock").value),
-               deposit:num($("#sDeposit").value), loan:num($("#sLoan").value), pension:num($("#sPension").value), irp:num($("#sIrp").value), pay:num($("#sPay").value), date:$("#sDate").value || today(), unified:$("#sUnified").checked, u:Date.now() };
+               deposit:num($("#sDeposit").value), loan:num($("#sLoan").value), pension:num($("#sPension").value), irp:num($("#sIrp").value), pay:num($("#sPay").value)*(/-/.test($("#sPay").value)?-1:1), /* 잔액 맞추기로 생긴 음수 시작값 유지 */ date:$("#sDate").value || today(), unified:$("#sUnified").checked, u:Date.now() };
   save(); $("#setDlg").close(); render();
 });
 document.querySelectorAll("dialog").forEach(d=>d.addEventListener("click",e=>{ if(e.target===d) d.close(); }));
