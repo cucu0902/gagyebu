@@ -65,6 +65,11 @@ h2 small{color:var(--sub);font-weight:400;font-size:12px}
 .trend .col.cur label{color:var(--text);font-weight:600}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--sub);margin-top:10px}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
+.legend i.line{width:16px;height:0;border-radius:0;border-top:2px solid;vertical-align:middle}
+#stockChart svg{display:block;width:100%;height:auto;overflow:visible}
+#stockChart .hit{fill:transparent;cursor:pointer}
+#stockTip{font-size:13px;color:var(--text);margin-top:8px;min-height:20px;line-height:1.6;font-variant-numeric:tabular-nums}
+#stockTip small{color:var(--sub)}
 .day{font-size:12px;color:var(--sub);margin:14px 0 4px;display:flex;justify-content:space-between}
 .item{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
 .item:last-child{border-bottom:0}
@@ -136,6 +141,13 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       </div>
     </h2>
     <div id="catChart"></div>
+  </section>
+
+  <section class="card hide" id="stockCard">
+    <h2>주식 원금과 평가금액 <small>점을 누르면 자세히</small></h2>
+    <div class="legend" style="margin:0 0 6px"><span><i class="line" style="border-color:var(--sub);border-top-style:dashed"></i>넣은 돈(원금)</span><span><i class="line" style="border-color:var(--save)"></i>평가금액</span></div>
+    <div id="stockChart"></div>
+    <div id="stockTip"></div>
   </section>
 
   <section class="card">
@@ -395,6 +407,49 @@ function stockBlock(bal, stockM){
     ${monthly}${btn}`;
 }
 
+// 주식 원금(넣은 돈 누적)과 평가금액을 최근 12개월 동안 보여 주는 선 그래프
+function renderStockChart(){
+  const startYm = settings.date ? ymOf(settings.date) : null;
+  const months = []; for(let k=-11;k<=0;k++) months.push(shiftMonth(cur,k));
+  const rows = months.map(ym=>({ym, principal: (!startYm || ym>=startYm) ? balances(ym).stock : null, value: vals[ym] ?? null}));
+  const has = rows.some(r=>r.value!=null);
+  $("#stockCard").classList.toggle("hide", !has);
+  if(!has) return;
+  const first = rows.findIndex(r=>r.principal!=null || r.value!=null);
+  const view = rows.slice(Math.max(0, Math.min(first, rows.length-6)));   // 최소 6칸
+  const nums = view.flatMap(r=>[r.principal, r.value]).filter(v=>v!=null);
+  let lo = Math.min(...nums), hi = Math.max(...nums);
+  const pad = Math.max((hi-lo)*0.15, hi*0.05, 1); lo = Math.max(0, lo-pad); hi = hi+pad;
+  // 화면 폭 그대로 그려서 글씨가 작아지지 않게
+  const W = Math.max(280, Math.round($("#stockChart").clientWidth || 600)), H=190, L=52, R=12, T=10, B=26;
+  const x = i => L + (view.length===1 ? (W-L-R)/2 : i*(W-L-R)/(view.length-1));
+  const y = v => T + (hi-v)/(hi-lo)*(H-T-B);
+  const man = v => (v/10000).toLocaleString("ko-KR",{maximumFractionDigits:0}) + "만";
+  let g = "";
+  for(let k=0;k<=2;k++){ const v = lo + (hi-lo)*k/2, yy = y(v);
+    g += `<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/>
+          <text x="${L-6}" y="${yy+4}" text-anchor="end" font-size="11" fill="var(--sub)">${man(v)}</text>`; }
+  view.forEach((r,i)=>{ g += `<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="11" fill="${r.ym===cur?"var(--text)":"var(--sub)"}">${Number(r.ym.slice(5))}월</text>`; });
+  const path = key => { let d="", pen=false; view.forEach((r,i)=>{ if(r[key]==null){ pen=false; return; } d += (pen?"L":"M")+x(i)+","+y(r[key]); pen=true; }); return d; };
+  g += `<path d="${path("principal")}" fill="none" stroke="var(--sub)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
+  g += `<path d="${path("value")}" fill="none" stroke="var(--save)" stroke-width="2" stroke-linejoin="round"/>`;
+  view.forEach((r,i)=>{
+    if(r.principal!=null) g += `<circle cx="${x(i)}" cy="${y(r.principal)}" r="3.5" fill="var(--card)" stroke="var(--sub)" stroke-width="2"/>`;
+    if(r.value!=null) g += `<circle cx="${x(i)}" cy="${y(r.value)}" r="4.5" fill="var(--save)" stroke="var(--card)" stroke-width="2"/>`;
+  });
+  const step = view.length>1 ? (W-L-R)/(view.length-1) : W-L-R;
+  view.forEach((r,i)=>{ g += `<rect class="hit" data-i="${i}" x="${x(i)-step/2}" y="${T}" width="${step}" height="${H-T-B}"/>`; });
+  $("#stockChart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="주식 넣은 돈과 평가금액 그래프">${g}</svg>`;
+  const tip = i => { const r = view[i]; if(!r) return;
+    let t = `<b>${Number(r.ym.slice(5))}월</b> · 넣은 돈 ${r.principal!=null?won(r.principal):"-"} · 평가금액 ${r.value!=null?won(r.value):"<small>입력 안 함</small>"}`;
+    if(r.value!=null && r.principal){ const gain=r.value-r.principal; t += ` · <span class="${pl(gain)}">${signed(gain)} (${gain>=0?"+":""}${(gain/r.principal*100).toFixed(1)}%)</span>`; }
+    $("#stockTip").innerHTML = t; };
+  $("#stockChart").querySelectorAll(".hit").forEach(h=>{ const i=+h.dataset.i; h.addEventListener("mouseenter",()=>tip(i)); h.addEventListener("click",()=>tip(i)); });
+  let lastV = view.map((r,i)=>r.value!=null?i:-1).filter(i=>i>=0).pop(); tip(lastV);
+}
+
+let resizeT; window.addEventListener("resize",()=>{ clearTimeout(resizeT); resizeT=setTimeout(renderStockChart,150); });
+
 function diffText(now, prev){
   if(!prev) return "";
   const d = now-prev; if(!d) return " · 지난달과 같아요";
@@ -471,6 +526,8 @@ function render(){
       <div class="bar"><i style="width:${(v/rows[0][1]*100).toFixed(1)}%;background:${col}"></i></div>
       <em>${won(v)} · ${Math.round(v/total*100)}%</em></div>`;
   }).join("") : `<div class="empty">이번 달 ${TYPE_NAME[catView]} 기록이 없어요</div>`;
+
+  renderStockChart();
 
   // 6개월 추이
   const months = [-5,-4,-3,-2,-1,0].map(k=>shiftMonth(cur,k));
