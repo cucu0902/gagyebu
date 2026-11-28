@@ -309,7 +309,8 @@ function balances(ym){
   const inRange = x => x.date >= start && x.date <= end;
   const stock = settings.stock + sumCat("save","주식 적립",inRange);
   const deposit = settings.deposit + sumCat("save","예금·적금",inRange);
-  const debt = settings.debt + sumCat("in","마통 인출",inRange) - sumCat("save","마통 상환",inRange);
+  // 마통 이자는 마통 안에서 빠져나가 마이너스 금액을 늘림
+  const debt = settings.debt + sumCat("in","마통 인출",inRange) + sumCat("out","마통 이자",inRange) - sumCat("save","마통 상환",inRange);
   const loan = (settings.loan||0) - sumCat("save","주담대 원금",inRange);
   return {stock, deposit, debt, loan};
 }
@@ -362,7 +363,7 @@ function render(){
   const inM = x => ymOf(x.date)===cur, inP = x => ymOf(x.date)===shiftMonth(cur,-1);
   const bal = balances(cur);
   const stockM = sumCat("save","주식 적립",inM), depM = sumCat("save","예금·적금",inM);
-  const repayM = sumCat("save","마통 상환",inM), drawM = sumCat("in","마통 인출",inM);
+  const repayM = sumCat("save","마통 상환",inM), drawM = sumCat("in","마통 인출",inM), intM = sumCat("out","마통 이자",inM);
   const debtPct = settings.limit ? Math.min(100, Math.max(0, bal.debt/settings.limit*100)) : 0;
   const debtPaidPct = settings.debt ? Math.min(100, Math.max(0, (settings.debt-bal.debt)/settings.debt*100)) : 0;
   const loanStart = settings.loan || 0;
@@ -381,7 +382,7 @@ function render(){
       <small>이번 달 저축 · 누적 <b>${won(bal.deposit)}</b></small></div></div>` : ""}
     <div class="w"><div class="dot">🏦</div><div>
       <div class="top"><b>마이너스통장 남은 금액</b><strong class="${bal.debt>0?"exp":"inc"}">${bal.debt>0?"-":""}${won(Math.max(0,bal.debt))}</strong></div>
-      <small>이번 달 상환 ${won(repayM)}${drawM?` · 인출 <span class="up">${won(drawM)}</span>`:""}${settings.limit?` · 한도 ${won(settings.limit)} 중 ${Math.round(debtPct)}% 사용`:""}
+      <small>이번 달 상환 ${won(repayM)}${intM?` · 이자 <span class="up">${won(intM)}</span>`:""}${drawM?` · 인출 <span class="up">${won(drawM)}</span>`:""}${settings.limit?` · 한도 ${won(settings.limit)} 중 ${Math.round(debtPct)}% 사용`:""}
       ${settings.debt?`<br>처음 ${won(settings.debt)}에서 ${Math.round(debtPaidPct)}% 갚았어요`:""}</small>
       ${settings.debt?`<div class="bar"><i style="width:${debtPaidPct}%;background:var(--income)"></i></div>`:""}
       ${!settings.debt && !settings.limit?`<small><span class="up">‘시작 금액 설정’에서 지금 마이너스 금액을 넣어 주세요</span></small>`:""}
