@@ -244,6 +244,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <div class="field"><label>지금 마이너스 금액</label><input class="money" id="sDebt" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>지금까지 주식 적립액</label><input class="money" id="sStock" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>지금까지 예금·적금</label><input class="money" id="sDeposit" inputmode="numeric" placeholder="0"></div>
+    <div class="field"><label>주담대 남은 원금</label><input class="money" id="sLoan" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>기준 날짜</label><input type="date" id="sDate"></div>
     <div class="btns">
       <button type="button" id="sCancel">취소</button>
@@ -255,9 +256,9 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 <script>
 const CATS = {
   out: [["식비","🍚"],["카페·간식","☕"],["교통","🚌"],["쇼핑","🛍️"],["생활용품","🧻"],["주거·공과금","🏠"],["생활비 송금","💝"],
-        ["통신","📱"],["보험","🛡️"],["의료","💊"],["문화·여가","🎬"],["교육","📚"],["경조사","🎁"],["모임·회비","👥"],["마통 이자","🧾"],["기타","•"]],
+        ["통신","📱"],["보험","🛡️"],["의료","💊"],["문화·여가","🎬"],["교육","📚"],["경조사","🎁"],["모임·회비","👥"],["마통 이자","🧾"],["주담대 이자","🧾"],["기타","•"]],
   in:  [["월급","💼"],["사업소득","🏢"],["용돈","💌"],["이자·환급","🏦"],["보험금","🛡️"],["판매","📦"],["마통 인출","🔻"],["기타","•"]],
-  save:[["주식 적립","📈"],["예금·적금","🐷"],["마통 상환","🏦"]]
+  save:[["주식 적립","📈"],["예금·적금","🐷"],["마통 상환","🏦"],["주담대 원금","🏡"]]
 };
 const TYPE_NAME = {out:"지출", in:"수입", save:"저축·상환"};
 const COLORS = ["#2f5bea","#d0453a","#e8a33d","#1f8a5b","#8b5cf6","#0ea5b7","#e1608f","#7c8796","#a3772c","#4d7c0f","#c2410c","#64748b","#9333ea"];
@@ -309,7 +310,8 @@ function balances(ym){
   const stock = settings.stock + sumCat("save","주식 적립",inRange);
   const deposit = settings.deposit + sumCat("save","예금·적금",inRange);
   const debt = settings.debt + sumCat("in","마통 인출",inRange) - sumCat("save","마통 상환",inRange);
-  return {stock, deposit, debt};
+  const loan = (settings.loan||0) - sumCat("save","주담대 원금",inRange);
+  return {stock, deposit, debt, loan};
 }
 
 // 그 달 또는 그 이전 가장 최근의 평가금액
@@ -363,6 +365,9 @@ function render(){
   const repayM = sumCat("save","마통 상환",inM), drawM = sumCat("in","마통 인출",inM);
   const debtPct = settings.limit ? Math.min(100, Math.max(0, bal.debt/settings.limit*100)) : 0;
   const debtPaidPct = settings.debt ? Math.min(100, Math.max(0, (settings.debt-bal.debt)/settings.debt*100)) : 0;
+  const loanStart = settings.loan || 0;
+  const loanPM = sumCat("save","주담대 원금",inM), loanIM = sumCat("out","주담대 이자",inM);
+  const loanPaidPct = loanStart ? Math.min(100, Math.max(0, (loanStart-bal.loan)/loanStart*100)) : 0;
   $("#watch").innerHTML = `
     <div class="w"><div class="dot">💳</div><div>
       <div class="top"><b>카드 사용</b><strong class="exp">${won(t.card)}</strong></div>
@@ -380,6 +385,13 @@ function render(){
       ${settings.debt?`<br>처음 ${won(settings.debt)}에서 ${Math.round(debtPaidPct)}% 갚았어요`:""}</small>
       ${settings.debt?`<div class="bar"><i style="width:${debtPaidPct}%;background:var(--income)"></i></div>`:""}
       ${!settings.debt && !settings.limit?`<small><span class="up">‘시작 금액 설정’에서 지금 마이너스 금액을 넣어 주세요</span></small>`:""}
+    </div></div>
+    <div class="w"><div class="dot">🏡</div><div>
+      <div class="top"><b>아파트 담보대출 남은 원금</b><strong class="${bal.loan>0?"exp":"inc"}">${bal.loan>0?"-":""}${won(Math.max(0,bal.loan))}</strong></div>
+      <small>이번 달 원금 ${won(loanPM)} · 이자 ${won(loanIM)}${loanPM+loanIM?` · 합계 ${won(loanPM+loanIM)}`:""}
+      ${loanStart?`<br>처음 ${won(loanStart)}에서 ${loanPaidPct.toFixed(1)}% 갚았어요`:""}</small>
+      ${loanStart?`<div class="bar"><i style="width:${loanPaidPct}%;background:var(--income)"></i></div>`:""}
+      ${!loanStart?`<small><span class="up">‘시작 금액 설정’에서 대출 남은 원금을 넣어 주세요</span></small>`:""}
     </div></div>`;
 
   // 분류별
@@ -488,7 +500,7 @@ $("#valForm").addEventListener("submit",e=>{
 // 시작 금액 설정
 $("#setBtn").onclick = ()=>{
   const f = (id,v)=>{ $(id).value = v ? v.toLocaleString("ko-KR") : ""; };
-  f("#sLimit",settings.limit); f("#sDebt",settings.debt); f("#sStock",settings.stock); f("#sDeposit",settings.deposit);
+  f("#sLimit",settings.limit); f("#sDebt",settings.debt); f("#sStock",settings.stock); f("#sDeposit",settings.deposit); f("#sLoan",settings.loan);
   $("#sDate").value = settings.date || today();
   $("#setDlg").showModal();
 };
@@ -496,7 +508,7 @@ $("#sCancel").onclick = ()=>$("#setDlg").close();
 $("#setForm").addEventListener("submit",e=>{
   e.preventDefault();
   settings = { limit:num($("#sLimit").value), debt:num($("#sDebt").value), stock:num($("#sStock").value),
-               deposit:num($("#sDeposit").value), date:$("#sDate").value || today(), u:Date.now() };
+               deposit:num($("#sDeposit").value), loan:num($("#sLoan").value), date:$("#sDate").value || today(), u:Date.now() };
   save(); $("#setDlg").close(); render();
 });
 document.querySelectorAll("dialog").forEach(d=>d.addEventListener("click",e=>{ if(e.target===d) d.close(); }));
