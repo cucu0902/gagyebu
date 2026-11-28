@@ -182,7 +182,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <div class="field" id="payRow">
       <div class="tabs" id="payTabs">
         <button type="button" data-p="card" class="on">💳 신용카드</button>
-        <button type="button" data-p="cash">💵 현금·체크카드</button>
+        <button type="button" data-p="cash">💵 현금·체크·이체</button>
       </div>
     </div>
     <div class="field"><input type="date" id="fDate" required></div>
@@ -228,7 +228,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 
 <script>
 const CATS = {
-  out: [["식비","🍚"],["카페·간식","☕"],["교통","🚌"],["쇼핑","🛍️"],["생활용품","🧻"],["주거·공과금","🏠"],
+  out: [["식비","🍚"],["카페·간식","☕"],["교통","🚌"],["쇼핑","🛍️"],["생활용품","🧻"],["주거·공과금","🏠"],["생활비 송금","💝"],
         ["통신","📱"],["의료","💊"],["문화·여가","🎬"],["교육","📚"],["경조사","🎁"],["마통 이자","🧾"],["기타","•"]],
   in:  [["월급","💼"],["사업소득","🏢"],["용돈","💌"],["이자·환급","🏦"],["판매","📦"],["마통 인출","🔻"],["기타","•"]],
   save:[["주식 적립","📈"],["예금·적금","🐷"],["마통 상환","🏦"]]
@@ -377,7 +377,7 @@ function render(){
     return `<div class="day"><span>${dt.getMonth()+1}월 ${dt.getDate()}일 (${wd[dt.getDay()]})</span></div>` +
       arr.map(x=>{
         const cls = x.type==="in"?"inc":x.type==="save"?"sav":"exp";
-        const sub = x.type==="out" ? `${x.cat} · ${x.pay==="card"?"신용카드":"현금·체크"}` : x.type==="save" ? `저축·상환 · ${x.cat}` : x.cat;
+        const sub = x.type==="out" ? `${x.cat} · ${x.pay==="card"?"신용카드":"현금·체크·이체"}` : x.type==="save" ? `저축·상환 · ${x.cat}` : x.cat;
         return `<div class="item" data-id="${x.id}">
         <div class="dot">${icon(x.type,x.cat)}</div>
         <div class="mid"><b>${esc(x.memo||x.cat)}</b><small>${sub}</small></div>
@@ -479,7 +479,7 @@ function download(name, text, type){
 $("#exportBtn").onclick = ()=>download(`가계부-백업-${today()}.json`, JSON.stringify({version:3,settings,stockValues:vals,items},null,1), "application/json");
 $("#csvBtn").onclick = ()=>{
   const rows = [["날짜","구분","분류","금액","결제","메모"], ...[...items].sort((a,b)=>a.date.localeCompare(b.date))
-    .map(x=>[x.date, TYPE_NAME[x.type], x.cat, x.amount, x.type==="out"?(x.pay==="card"?"신용카드":"현금·체크"):"", x.memo||""])];
+    .map(x=>[x.date, TYPE_NAME[x.type], x.cat, x.amount, x.type==="out"?(x.pay==="card"?"신용카드":"현금·체크·이체"):"", x.memo||""])];
   const csv = "﻿"+rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\n");
   download(`가계부-${today()}.csv`, csv, "text/csv");
 };
