@@ -24,4 +24,7 @@
 ## 실행 방법
 - 맥: `index.html`을 브라우저로 연다
 - 테스트용 서버: `python3 -m http.server 8765` 후 http://127.0.0.1:8765
-- 아이폰: 아직 정하지 않음 (인터넷 주소에 올린 뒤 사파리 ‘홈 화면에 추가’)
+- 웹 주소: https://cucu0902.github.io/gagyebu/ (GitHub Pages, 저장소 cucu0902/gagyebu, main 브랜치)
+  - 아이폰: 사파리로 열고 공유 → ‘홈 화면에 추가’
+  - 고친 뒤 `git push`하면 1~2분 뒤 주소에 반영됨 (gh 프로그램: ~/.local/bin/gh)
+  - 저장소는 공개(public)라 코드는 누구나 볼 수 있음. 개인 기록·금액을 코드에 넣지 말 것
