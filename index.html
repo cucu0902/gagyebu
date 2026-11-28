@@ -246,6 +246,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <div class="field"><label>지금까지 예금·적금</label><input class="money" id="sDeposit" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>주담대 남은 원금</label><input class="money" id="sLoan" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>기준 날짜</label><input type="date" id="sDate"></div>
+    <label class="field" style="gap:10px;font-size:14px;line-height:1.5;cursor:pointer"><input type="checkbox" id="sUnified" style="flex:none;width:20px;height:20px;margin:0">
+      <span>모든 출금(카드값·자동이체·이체)은 마이너스통장에서 나가요<br><small style="color:var(--sub)">월급 통장에서 마통으로 옮긴 돈은 ‘저축·상환 → 마통 상환’으로 기록</small></span></label>
     <div class="btns">
       <button type="button" id="sCancel">취소</button>
       <button type="submit" class="save">저장</button>
@@ -296,9 +298,16 @@ function derive(){
 function save(){ put(KEY, store); put(SKEY, settings); put(VKEY, valStore); derive(); scheduleSync(); }
 derive();
 function shiftMonth(ym, k){ let [y,m]=ym.split("-").map(Number); m+=k; while(m<1){m+=12;y--} while(m>12){m-=12;y++} return `${y}-${pad(m)}`; }
+// 출금 통장이 마이너스통장이면(settings.unified): 지출·저축은 모두 마통에서 나가고,
+// '마통 상환'은 입금 통장 → 마통으로 옮긴 돈(내 통장끼리 이체)이라 저축·상환 합계와 남은 돈에서 뺀다
+const unified = () => !!settings.unified;
+const isMove = x => unified() && x.type==="save" && x.cat==="마통 상환";
 function totals(ym){
-  const t={in:0,out:0,save:0,card:0};
-  for(const x of items) if(ymOf(x.date)===ym){ t[x.type]+=x.amount; if(x.type==="out" && x.pay==="card") t.card+=x.amount; }
+  const t={in:0,out:0,save:0,card:0,move:0};
+  for(const x of items) if(ymOf(x.date)===ym){
+    if(isMove(x)){ t.move+=x.amount; continue; }
+    t[x.type]+=x.amount; if(x.type==="out" && x.pay==="card") t.card+=x.amount;
+  }
   return t;
 }
 function sumCat(type, cat, filter){ let s=0; for(const x of items) if(x.type===type && x.cat===cat && filter(x)) s+=x.amount; return s; }
@@ -310,7 +319,15 @@ function balances(ym){
   const stock = settings.stock + sumCat("save","주식 적립",inRange);
   const deposit = settings.deposit + sumCat("save","예금·적금",inRange);
   // 마통 이자는 마통 안에서 빠져나가 마이너스 금액을 늘림
-  const debt = settings.debt + sumCat("in","마통 인출",inRange) + sumCat("out","마통 이자",inRange) - sumCat("save","마통 상환",inRange);
+  let debt;
+  if(unified()){
+    // 마통에서 나간 돈(모든 지출 + 마통 상환을 뺀 저축·상환) − 입금 통장에서 마통으로 옮긴 돈
+    let outFlow = 0;
+    for(const x of items) if(inRange(x) && (x.type==="out" || (x.type==="save" && x.cat!=="마통 상환"))) outFlow += x.amount;
+    debt = settings.debt + outFlow - sumCat("save","마통 상환",inRange);
+  } else {
+    debt = settings.debt + sumCat("in","마통 인출",inRange) + sumCat("out","마통 이자",inRange) - sumCat("save","마통 상환",inRange);
+  }
   const loan = (settings.loan||0) - sumCat("save","주담대 원금",inRange);
   return {stock, deposit, debt, loan};
 }
@@ -372,7 +389,7 @@ function render(){
   $("#watch").innerHTML = `
     <div class="w"><div class="dot">💳</div><div>
       <div class="top"><b>카드 사용</b><strong class="exp">${won(t.card)}</strong></div>
-      <small>이번 달 지출 중 신용카드로 쓴 돈${diffText(t.card,p.card)}</small></div></div>
+      <small>이번 달 신용카드로 기록한 금액(카드값)${diffText(t.card,p.card)}</small></div></div>
     <div class="w"><div class="dot">📈</div><div>
       <div class="top"><b>주식 적립</b><strong class="sav">${won(stockM)}</strong></div>
       ${sumCat("save","주식 적립",inP)&&!stockM?'<small><span class="up">이번 달 적립을 아직 안 했어요</span></small>':""}
@@ -382,7 +399,7 @@ function render(){
       <small>이번 달 저축 · 누적 <b>${won(bal.deposit)}</b></small></div></div>` : ""}
     <div class="w"><div class="dot">🏦</div><div>
       <div class="top"><b>마이너스통장 남은 금액</b><strong class="${bal.debt>0?"exp":"inc"}">${bal.debt>0?"-":""}${won(Math.max(0,bal.debt))}</strong></div>
-      <small>이번 달 상환 ${won(repayM)}${intM?` · 이자 <span class="up">${won(intM)}</span>`:""}${drawM?` · 인출 <span class="up">${won(drawM)}</span>`:""}${settings.limit?` · 한도 ${won(settings.limit)} 중 ${Math.round(debtPct)}% 사용`:""}
+      <small>${unified()?`이번 달 마통에 넣은 돈 ${won(repayM)} · 마통에서 나간 돈 ${won(t.out+t.save)}`:`이번 달 상환 ${won(repayM)}`}${intM?` · 이자 <span class="up">${won(intM)}</span>`:""}${drawM&&!unified()?` · 인출 <span class="up">${won(drawM)}</span>`:""}${settings.limit?` · 한도 ${won(settings.limit)} 중 ${Math.round(debtPct)}% 사용`:""}
       ${settings.debt?`<br>처음 ${won(settings.debt)}에서 ${Math.round(debtPaidPct)}% 갚았어요`:""}</small>
       ${settings.debt?`<div class="bar"><i style="width:${debtPaidPct}%;background:var(--income)"></i></div>`:""}
       ${!settings.debt && !settings.limit?`<small><span class="up">‘시작 금액 설정’에서 지금 마이너스 금액을 넣어 주세요</span></small>`:""}
@@ -503,13 +520,14 @@ $("#setBtn").onclick = ()=>{
   const f = (id,v)=>{ $(id).value = v ? v.toLocaleString("ko-KR") : ""; };
   f("#sLimit",settings.limit); f("#sDebt",settings.debt); f("#sStock",settings.stock); f("#sDeposit",settings.deposit); f("#sLoan",settings.loan);
   $("#sDate").value = settings.date || today();
+  $("#sUnified").checked = !!settings.unified;
   $("#setDlg").showModal();
 };
 $("#sCancel").onclick = ()=>$("#setDlg").close();
 $("#setForm").addEventListener("submit",e=>{
   e.preventDefault();
   settings = { limit:num($("#sLimit").value), debt:num($("#sDebt").value), stock:num($("#sStock").value),
-               deposit:num($("#sDeposit").value), loan:num($("#sLoan").value), date:$("#sDate").value || today(), u:Date.now() };
+               deposit:num($("#sDeposit").value), loan:num($("#sLoan").value), date:$("#sDate").value || today(), unified:$("#sUnified").checked, u:Date.now() };
   save(); $("#setDlg").close(); render();
 });
 document.querySelectorAll("dialog").forEach(d=>d.addEventListener("click",e=>{ if(e.target===d) d.close(); }));
