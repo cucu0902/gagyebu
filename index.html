@@ -244,6 +244,8 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <div class="field"><label>지금 마이너스 금액</label><input class="money" id="sDebt" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>지금까지 주식 적립액</label><input class="money" id="sStock" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>지금까지 예금·적금</label><input class="money" id="sDeposit" inputmode="numeric" placeholder="0"></div>
+    <div class="field"><label>지금까지 연금저축</label><input class="money" id="sPension" inputmode="numeric" placeholder="0"></div>
+    <div class="field"><label>지금까지 IRP</label><input class="money" id="sIrp" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>주담대 남은 원금</label><input class="money" id="sLoan" inputmode="numeric" placeholder="0"></div>
     <div class="field"><label>기준 날짜</label><input type="date" id="sDate"></div>
     <label class="field" style="gap:10px;font-size:14px;line-height:1.5;cursor:pointer"><input type="checkbox" id="sUnified" style="flex:none;width:20px;height:20px;margin:0">
@@ -260,7 +262,7 @@ const CATS = {
   out: [["식비","🍚"],["카페·간식","☕"],["교통","🚌"],["쇼핑","🛍️"],["생활용품","🧻"],["주거·공과금","🏠"],["생활비 송금","💝"],
         ["통신","📱"],["보험","🛡️"],["의료","💊"],["문화·여가","🎬"],["교육","📚"],["경조사","🎁"],["모임·회비","👥"],["마통 이자","🧾"],["주담대 이자","🧾"],["기타","•"]],
   in:  [["월급","💼"],["사업소득","🏢"],["용돈","💌"],["이자·환급","🏦"],["보험금","🛡️"],["판매","📦"],["마통 인출","🔻"],["기타","•"]],
-  save:[["주식 적립","📈"],["예금·적금","🐷"],["마통 상환","🏦"],["주담대 원금","🏡"]]
+  save:[["주식 적립","📈"],["예금·적금","🐷"],["연금저축","🌱"],["IRP","🧓"],["마통 상환","🏦"],["주담대 원금","🏡"]]
 };
 const TYPE_NAME = {out:"지출", in:"수입", save:"저축·상환"};
 const COLORS = ["#2f5bea","#d0453a","#e8a33d","#1f8a5b","#8b5cf6","#0ea5b7","#e1608f","#7c8796","#a3772c","#4d7c0f","#c2410c","#64748b","#9333ea"];
@@ -329,7 +331,9 @@ function balances(ym){
     debt = settings.debt + sumCat("in","마통 인출",inRange) + sumCat("out","마통 이자",inRange) - sumCat("save","마통 상환",inRange);
   }
   const loan = (settings.loan||0) - sumCat("save","주담대 원금",inRange);
-  return {stock, deposit, debt, loan};
+  const pension = (settings.pension||0) + sumCat("save","연금저축",inRange);
+  const irp = (settings.irp||0) + sumCat("save","IRP",inRange);
+  return {stock, deposit, debt, loan, pension, irp};
 }
 
 // 그 달 또는 그 이전 가장 최근의 평가금액
@@ -383,6 +387,7 @@ function render(){
   const repayM = sumCat("save","마통 상환",inM), drawM = sumCat("in","마통 인출",inM), intM = sumCat("out","마통 이자",inM);
   const debtPct = settings.limit ? Math.min(100, Math.max(0, bal.debt/settings.limit*100)) : 0;
   const debtPaidPct = settings.debt ? Math.min(100, Math.max(0, (settings.debt-bal.debt)/settings.debt*100)) : 0;
+  const pensionM = sumCat("save","연금저축",inM), irpM = sumCat("save","IRP",inM);
   const loanStart = settings.loan || 0;
   const loanPM = sumCat("save","주담대 원금",inM), loanIM = sumCat("out","주담대 이자",inM);
   const loanPaidPct = loanStart ? Math.min(100, Math.max(0, (loanStart-bal.loan)/loanStart*100)) : 0;
@@ -397,6 +402,10 @@ function render(){
     ${(depM || bal.deposit) ? `<div class="w"><div class="dot">🐷</div><div>
       <div class="top"><b>예금·적금</b><strong class="sav">${won(depM)}</strong></div>
       <small>이번 달 저축 · 누적 <b>${won(bal.deposit)}</b></small></div></div>` : ""}
+    ${(pensionM || irpM || bal.pension || bal.irp) ? `<div class="w"><div class="dot">🌱</div><div>
+      <div class="top"><b>연금 (연금저축·IRP)</b><strong class="sav">${won(pensionM+irpM)}</strong></div>
+      <small>연금저축: 이번 달 ${won(pensionM)} · 누적 <b>${won(bal.pension)}</b></small>
+      <small>IRP: 이번 달 ${won(irpM)} · 누적 <b>${won(bal.irp)}</b></small></div></div>` : ""}
     <div class="w"><div class="dot">🏦</div><div>
       <div class="top"><b>마이너스통장 남은 금액</b><strong class="${bal.debt>0?"exp":"inc"}">${bal.debt>0?"-":""}${won(Math.max(0,bal.debt))}</strong></div>
       <small>${unified()?`이번 달 마통에 넣은 돈 ${won(repayM)} · 마통에서 나간 돈 ${won(t.out+t.save)}`:`이번 달 상환 ${won(repayM)}`}${intM?` · 이자 <span class="up">${won(intM)}</span>`:""}${drawM&&!unified()?` · 인출 <span class="up">${won(drawM)}</span>`:""}${settings.limit?` · 한도 ${won(settings.limit)} 중 ${Math.round(debtPct)}% 사용`:""}
@@ -518,7 +527,7 @@ $("#valForm").addEventListener("submit",e=>{
 // 시작 금액 설정
 $("#setBtn").onclick = ()=>{
   const f = (id,v)=>{ $(id).value = v ? v.toLocaleString("ko-KR") : ""; };
-  f("#sLimit",settings.limit); f("#sDebt",settings.debt); f("#sStock",settings.stock); f("#sDeposit",settings.deposit); f("#sLoan",settings.loan);
+  f("#sLimit",settings.limit); f("#sDebt",settings.debt); f("#sStock",settings.stock); f("#sDeposit",settings.deposit); f("#sLoan",settings.loan); f("#sPension",settings.pension); f("#sIrp",settings.irp);
   $("#sDate").value = settings.date || today();
   $("#sUnified").checked = !!settings.unified;
   $("#setDlg").showModal();
@@ -527,7 +536,7 @@ $("#sCancel").onclick = ()=>$("#setDlg").close();
 $("#setForm").addEventListener("submit",e=>{
   e.preventDefault();
   settings = { limit:num($("#sLimit").value), debt:num($("#sDebt").value), stock:num($("#sStock").value),
-               deposit:num($("#sDeposit").value), loan:num($("#sLoan").value), date:$("#sDate").value || today(), unified:$("#sUnified").checked, u:Date.now() };
+               deposit:num($("#sDeposit").value), loan:num($("#sLoan").value), pension:num($("#sPension").value), irp:num($("#sIrp").value), date:$("#sDate").value || today(), unified:$("#sUnified").checked, u:Date.now() };
   save(); $("#setDlg").close(); render();
 });
 document.querySelectorAll("dialog").forEach(d=>d.addEventListener("click",e=>{ if(e.target===d) d.close(); }));
