@@ -150,7 +150,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   </section>
 
   <section class="card hide" id="stockCard">
-    <h2>주식 원금과 평가금액 <small>점을 누르면 자세히</small></h2>
+    <h2>주식 적립액과 평가금액 <small>매달 말일 기준 · 점을 누르면 자세히</small></h2>
     <div class="legend" style="margin:0 0 6px"><span><i class="line" style="border-color:var(--sub);border-top-style:dashed"></i>넣은 돈(원금)</span><span><i class="line" style="border-color:var(--save)"></i>평가금액</span></div>
     <div id="stockChart"></div>
     <div id="stockTip"></div>
@@ -420,17 +420,23 @@ function stockBlock(bal, stockM){
 
 // 주식 원금(넣은 돈 누적)과 평가금액을 최근 12개월 동안 보여 주는 선 그래프
 function renderStockChart(){
-  const startYm = settings.date ? ymOf(settings.date) : null;
-  const months = []; for(let k=-11;k<=0;k++) months.push(shiftMonth(cur,k));
-  const rows = months.map(ym=>({ym, principal: (!startYm || ym>=startYm) ? balances(ym).stock : null, value: vals[ym] ?? null}));
-  const has = rows.some(r=>r.value!=null);
+  // 시작일 + 시작일 다음 말일부터 보고 있는 달까지 (최근 12개 점)
+  const date = settings.date || "";
+  const now = new Date(), nowYm = `${now.getFullYear()}-${pad(now.getMonth()+1)}`;
+  const monthEnd = ym => { const [y,m]=ym.split("-").map(Number); return `${ym}-${pad(new Date(y,m,0).getDate())}`; };
+  const view = [];
+  if(date){ const [,m,d] = date.split("-").map(Number), sym = ymOf(date);
+    view.push({ym:null, label:"시작", name:`${m}월 ${d}일 (시작)`, principal:settings.stock||0, value: monthEnd(sym)===date ? (vals[sym] ?? null) : null}); }
+  for(let k=-11;k<=0;k++){ const ym = shiftMonth(cur,k); if(date && monthEnd(ym) <= date) continue;
+    const mo = Number(ym.slice(5));
+    view.push({ym, label:`${mo}월`, name: ym===nowYm ? `${mo}월 (오늘까지)` : ym>nowYm ? `${mo}월 (예정 포함)` : `${mo}월 말`, principal: balances(ym).stock, value: vals[ym] ?? null}); }
+  while(view.length>12) view.shift();
+  const has = view.some(r=>r.value!=null || r.principal);
   $("#stockCard").classList.toggle("hide", !has);
   if(!has) return;
-  const first = rows.findIndex(r=>r.principal!=null || r.value!=null);
-  const view = rows.slice(Math.max(0, Math.min(first, rows.length-6)));   // 최소 6칸
   const nums = view.flatMap(r=>[r.principal, r.value]).filter(v=>v!=null);
   let lo = Math.min(...nums), hi = Math.max(...nums);
-  const pad = Math.max((hi-lo)*0.15, hi*0.05, 1); lo = Math.max(0, lo-pad); hi = hi+pad;
+  const padv = Math.max((hi-lo)*0.15, hi*0.05, 1); lo = Math.max(0, lo-padv); hi = hi+padv;
   // 화면 폭 그대로 그려서 글씨가 작아지지 않게
   const W = Math.max(280, Math.round($("#stockChart").clientWidth || 600)), H=190, L=52, R=12, T=10, B=26;
   const x = i => L + (view.length===1 ? (W-L-R)/2 : i*(W-L-R)/(view.length-1));
@@ -440,7 +446,7 @@ function renderStockChart(){
   for(let k=0;k<=2;k++){ const v = lo + (hi-lo)*k/2, yy = y(v);
     g += `<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/>
           <text x="${L-6}" y="${yy+4}" text-anchor="end" font-size="11" fill="var(--sub)">${man(v)}</text>`; }
-  view.forEach((r,i)=>{ g += `<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="11" fill="${r.ym===cur?"var(--text)":"var(--sub)"}">${Number(r.ym.slice(5))}월</text>`; });
+  view.forEach((r,i)=>{ g += `<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="11" fill="${r.ym===cur?"var(--text)":"var(--sub)"}">${r.label}</text>`; });
   const path = key => { let d="", pen=false; view.forEach((r,i)=>{ if(r[key]==null){ pen=false; return; } d += (pen?"L":"M")+x(i)+","+y(r[key]); pen=true; }); return d; };
   g += `<path d="${path("principal")}" fill="none" stroke="var(--sub)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
   g += `<path d="${path("value")}" fill="none" stroke="var(--save)" stroke-width="2" stroke-linejoin="round"/>`;
@@ -451,12 +457,15 @@ function renderStockChart(){
   const step = view.length>1 ? (W-L-R)/(view.length-1) : W-L-R;
   view.forEach((r,i)=>{ g += `<rect class="hit" data-i="${i}" x="${x(i)-step/2}" y="${T}" width="${step}" height="${H-T-B}"/>`; });
   $("#stockChart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="주식 넣은 돈과 평가금액 그래프">${g}</svg>`;
+  const noVal = !view.some(r=>r.value!=null) ? `<br><small>평가금액을 넣으면 파란 선이 생겨요 (‘매달 확인’의 주식 칸에서 입력)</small>` : "";
   const tip = i => { const r = view[i]; if(!r) return;
-    let t = `<b>${Number(r.ym.slice(5))}월</b> · 넣은 돈 ${r.principal!=null?won(r.principal):"-"} · 평가금액 ${r.value!=null?won(r.value):"<small>입력 안 함</small>"}`;
+    let t = `<b>${r.name}</b> · 넣은 돈 ${r.principal!=null?won(r.principal):"-"} · 평가금액 ${r.value!=null?won(r.value):"<small>입력 안 함</small>"}`;
     if(r.value!=null && r.principal){ const gain=r.value-r.principal; t += ` · <span class="${pl(gain)}">${signed(gain)} (${gain>=0?"+":""}${(gain/r.principal*100).toFixed(1)}%)</span>`; }
-    $("#stockTip").innerHTML = t; };
+    if(i>0 && r.value!=null && view[i-1].value!=null){ const mv = r.value - view[i-1].value - (r.principal - view[i-1].principal);
+      t += `<br><small>지난번보다 시세로</small> <span class="${pl(mv)}">${signed(mv)}</span> <small>(새로 넣은 ${won(r.principal - view[i-1].principal)} 제외)</small>`; }
+    $("#stockTip").innerHTML = t + noVal; };
   $("#stockChart").querySelectorAll(".hit").forEach(h=>{ const i=+h.dataset.i; h.addEventListener("mouseenter",()=>tip(i)); h.addEventListener("click",()=>tip(i)); });
-  let lastV = view.map((r,i)=>r.value!=null?i:-1).filter(i=>i>=0).pop(); tip(lastV);
+  let lastV = view.map((r,i)=>r.value!=null?i:-1).filter(i=>i>=0).pop(); tip(lastV ?? view.length-1);
 }
 
 // 마통·주담대 남은 금액을 시작일과 매달 말일 기준으로 보여 주는 선 그래프 (금액 크기가 달라 그래프를 따로 그림)
