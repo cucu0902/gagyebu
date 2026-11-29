@@ -70,6 +70,12 @@ h2 small{color:var(--sub);font-weight:400;font-size:12px}
 #stockChart .hit{fill:transparent;cursor:pointer}
 #stockTip{font-size:13px;color:var(--text);margin-top:8px;min-height:20px;line-height:1.6;font-variant-numeric:tabular-nums}
 #stockTip small{color:var(--sub)}
+.debtChart svg{display:block;width:100%;height:auto;overflow:visible}
+.debtChart .hit{fill:transparent;cursor:pointer}
+.debtChart h3{font-size:13px;font-weight:600;margin:10px 0 2px;color:var(--text)}
+.debtChart h3:first-child{margin-top:0}
+.debtTip{font-size:13px;color:var(--text);margin:4px 0 6px;min-height:20px;line-height:1.6;font-variant-numeric:tabular-nums}
+.debtTip small{color:var(--sub)}
 .day{font-size:12px;color:var(--sub);margin:14px 0 4px;display:flex;justify-content:space-between}
 .item{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
 .item:last-child{border-bottom:0}
@@ -148,6 +154,11 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
     <div class="legend" style="margin:0 0 6px"><span><i class="line" style="border-color:var(--sub);border-top-style:dashed"></i>넣은 돈(원금)</span><span><i class="line" style="border-color:var(--save)"></i>평가금액</span></div>
     <div id="stockChart"></div>
     <div id="stockTip"></div>
+  </section>
+
+  <section class="card hide" id="debtCard">
+    <h2>빚 남은 금액 변화 <small>매달 말일 기준 · 점을 누르면 자세히</small></h2>
+    <div class="debtChart" id="debtChart"></div>
   </section>
 
   <section class="card">
@@ -448,7 +459,53 @@ function renderStockChart(){
   let lastV = view.map((r,i)=>r.value!=null?i:-1).filter(i=>i>=0).pop(); tip(lastV);
 }
 
-let resizeT; window.addEventListener("resize",()=>{ clearTimeout(resizeT); resizeT=setTimeout(renderStockChart,150); });
+// 마통·주담대 남은 금액을 시작일과 매달 말일 기준으로 보여 주는 선 그래프 (금액 크기가 달라 그래프를 따로 그림)
+function renderDebtChart(){
+  const showDebt = !!(settings.debt || settings.limit), showLoan = !!settings.loan;
+  const box = $("#debtChart");
+  $("#debtCard").classList.toggle("hide", !(showDebt || showLoan));
+  if(!(showDebt || showLoan)) return;
+  const date = settings.date || "";
+  const now = new Date(), nowYm = `${now.getFullYear()}-${pad(now.getMonth()+1)}`;
+  const monthEnd = ym => { const [y,m]=ym.split("-").map(Number); return `${ym}-${pad(new Date(y,m,0).getDate())}`; };
+  // 시작일 다음 말일부터 보고 있는 달까지 (최근 12개)
+  const pts = [];
+  if(date){ const [,m,d] = date.split("-").map(Number); pts.push({ym:null, label:"시작", name:`${m}월 ${d}일 (시작)`, debt:settings.debt||0, loan:settings.loan||0}); }
+  const months = []; for(let k=-11;k<=0;k++){ const ym = shiftMonth(cur,k); if(!date || monthEnd(ym) > date) months.push(ym); }
+  months.forEach(ym=>{ const b = balances(ym), mo = Number(ym.slice(5));
+    pts.push({ym, label:`${mo}월`, name: ym===nowYm ? `${mo}월 (오늘까지)` : ym>nowYm ? `${mo}월 (예정 포함)` : `${mo}월 말`, debt:b.debt, loan:b.loan}); });
+  while(pts.length>12) pts.shift();
+  const W = Math.max(280, Math.round(box.clientWidth || 600)), H=150, L=58, R=12, T=10, B=26;
+  const man = v => (v/10000).toLocaleString("ko-KR",{maximumFractionDigits:0}) + "만";
+  const one = (key, title, label) => {
+    const nums = pts.map(r=>r[key]);
+    let lo = Math.min(...nums), hi = Math.max(...nums);
+    const padv = Math.max((hi-lo)*0.25, 50000); lo -= padv; hi += padv;
+    const x = i => L + (pts.length===1 ? (W-L-R)/2 : i*(W-L-R)/(pts.length-1));
+    const y = v => T + (hi-v)/(hi-lo)*(H-T-B);
+    let g = "";
+    for(let k=0;k<=2;k++){ const v = lo + (hi-lo)*k/2, yy = y(v);
+      g += `<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}" stroke="var(--line)" stroke-width="1"/>
+            <text x="${L-6}" y="${yy+4}" text-anchor="end" font-size="11" fill="var(--sub)">${man(v)}</text>`; }
+    pts.forEach((r,i)=>{ g += `<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="11" fill="${r.ym===cur?"var(--text)":"var(--sub)"}">${r.label}</text>`; });
+    g += `<path d="${pts.map((r,i)=>(i?"L":"M")+x(i)+","+y(r[key])).join("")}" fill="none" stroke="var(--expense)" stroke-width="2" stroke-linejoin="round"/>`;
+    pts.forEach((r,i)=>{ g += `<circle cx="${x(i)}" cy="${y(r[key])}" r="4.5" fill="var(--expense)" stroke="var(--card)" stroke-width="2"/>`; });
+    const step = pts.length>1 ? (W-L-R)/(pts.length-1) : W-L-R;
+    pts.forEach((r,i)=>{ g += `<rect class="hit" data-k="${key}" data-i="${i}" x="${x(i)-step/2}" y="${T}" width="${step}" height="${H-T-B}"/>`; });
+    return `<h3>${title}</h3><div class="debtTip" id="tip-${key}"></div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${g}</svg>`;
+  };
+  box.innerHTML = (showDebt ? one("debt","🏦 마이너스통장","마이너스통장 남은 금액 그래프") : "") + (showLoan ? one("loan","🏡 아파트 담보대출 남은 원금","담보대출 남은 원금 그래프") : "");
+  const tip = (key, i) => { const r = pts[i]; if(!r) return;
+    let t = `<b>${r.name}</b> · 남은 금액 ${r[key]>0?"-":""}${won(Math.abs(r[key]))}`;
+    if(i>0){ const d = r[key] - pts[i-1][key];
+      t += d<0 ? ` · <span class="down">${won(-d)} 줄었어요</span>` : d>0 ? ` · <span class="up">${won(d)} 늘었어요</span>` : ` · <small>그대로예요</small>`; }
+    $("#tip-"+key).innerHTML = t; };
+  box.querySelectorAll(".hit").forEach(h=>{ const k=h.dataset.k, i=+h.dataset.i; h.addEventListener("mouseenter",()=>tip(k,i)); h.addEventListener("click",()=>tip(k,i)); });
+  if(showDebt) tip("debt", pts.length-1);
+  if(showLoan) tip("loan", pts.length-1);
+}
+
+let resizeT; window.addEventListener("resize",()=>{ clearTimeout(resizeT); resizeT=setTimeout(()=>{ renderStockChart(); renderDebtChart(); },150); });
 
 function diffText(now, prev){
   if(!prev) return "";
@@ -528,6 +585,7 @@ function render(){
   }).join("") : `<div class="empty">이번 달 ${TYPE_NAME[catView]} 기록이 없어요</div>`;
 
   renderStockChart();
+  renderDebtChart();
 
   // 6개월 추이
   const months = [-5,-4,-3,-2,-1,0].map(k=>shiftMonth(cur,k));
