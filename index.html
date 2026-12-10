@@ -375,9 +375,12 @@ function balances(ym){
   // 마통 이자는 마통 안에서 빠져나가 마이너스 금액을 늘림
   let debt;
   if(unified()){
-    // 마통에서 나간 돈(모든 지출 + 마통 상환을 뺀 저축·상환) − 입금 통장에서 마통으로 옮긴 돈
+    // 마통에서 나간 돈(모든 지출 + 마통 상환을 뺀 저축·상환) − 마통으로 바로 들어온 수입 − 입금 통장에서 마통으로 옮긴 돈
     let outFlow = 0;
-    for(const x of items) if(inRange(x) && (x.type==="out" || (x.type==="save" && x.cat!=="마통 상환")) && isFromMt(x)) outFlow += x.amount;
+    for(const x of items) if(inRange(x) && isFromMt(x)){
+      if(x.type==="in") outFlow -= x.amount;
+      else if(x.type==="out" || x.cat!=="마통 상환") outFlow += x.amount;
+    }
     debt = settings.debt + outFlow - sumCat("save","마통 상환",inRange);
   } else {
     debt = settings.debt + sumCat("in","마통 인출",inRange) + sumCat("out","마통 이자",inRange) - sumCat("save","마통 상환",inRange);
@@ -616,7 +619,7 @@ function render(){
       arr.map(x=>{
         const cls = x.type==="in"?"inc":x.type==="save"?"sav":"exp";
         let sub = x.type==="out" ? `${x.cat} · ${x.pay==="card"?"신용카드":"현금·체크·이체"}` : x.type==="save" ? `저축·상환 · ${x.cat}` : x.cat;
-        if(unified() && x.cat!=="마통 상환" && (x.type!=="in" || acctOf(x)==="pay") && acctOf(x)!=="mt") sub += " · " + ACCT_NAME[acctOf(x)];
+        if(unified() && x.cat!=="마통 상환" && (x.type==="in" ? acctOf(x)!=="other" : acctOf(x)!=="mt")) sub += " · " + ACCT_NAME[acctOf(x)];
         return `<div class="item" data-id="${x.id}">
         <div class="dot">${icon(x.type,x.cat)}</div>
         <div class="mid"><b>${esc(x.memo||x.cat)}</b><small>${sub}</small></div>
@@ -635,11 +638,9 @@ function setType(t){
   const showAcct = unified() && fCat!=="마통 상환";
   $("#acctRow").classList.toggle("hide", !showAcct);
   $("#acctLabel").textContent = (t==="in" ? "어느 통장으로 들어왔나요?" : "어느 통장에서 나갔나요?") + " (분류마다 기억해요)";
-  $("#acctTabs [data-a=mt]").classList.toggle("hide", t==="in");
   let a;
   if(editing && editing.type===t && editing.cat===fCat) a = acctOf(editing);
   else a = get(AKEY,{})[t+":"+fCat] || catDefaultAcct(t, fCat);
-  if(t==="in" && a==="mt") a = "other";
   setAcct(a);
 }
 let fAcct = "mt";
