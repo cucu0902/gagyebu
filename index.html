@@ -564,9 +564,9 @@ function render(){
     ${(depM || bal.deposit) ? `<div class="w"><div class="dot">🐷</div><div>
       <div class="top"><b>예금·적금</b><strong class="sav">${won(depM)}</strong></div>
       <small>이번 달 저축 · 누적 <b>${won(bal.deposit)}</b></small></div></div>` : ""}
-    ${(cashM || bal.cash) ? `<div class="w"><div class="dot">💵</div><div>
+    <div class="w"><div class="dot">💵</div><div>
       <div class="top"><b>현금 입금</b><strong class="sav">${won(cashM)}</strong></div>
-      <small>이번 달 입금 · 누적 <b>${won(bal.cash)}</b></small></div></div>` : ""}
+      <small>이번 달 입금 · 누적 <b>${won(bal.cash)}</b></small></div></div>
     ${(pensionM || irpM || bal.pension || bal.irp) ? `<div class="w"><div class="dot">🌱</div><div>
       <div class="top"><b>연금 (연금저축·IRP)</b><strong class="sav">${won(pensionM+irpM)}</strong></div>
       <small>연금저축: 이번 달 ${won(pensionM)} · 누적 <b>${won(bal.pension)}</b></small>
